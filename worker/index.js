@@ -1,3 +1,5 @@
+import { createLookupRoutes } from './lookup.js';
+
 const API = 'https://apis.roblox.com';
 const GAMES = 'https://games.roblox.com';
 const THUMBNAILS = 'https://thumbnails.roblox.com';
@@ -18,19 +20,19 @@ const isId = v => /^[1-9]\d{0,19}$/.test(v);
 const hasList = key => body => Array.isArray(body?.[key]);
 const now = () => new Date().toISOString();
 
-/** Fetches allowlisted Roblox JSON. Only responses that pass `valid` are cached. */
-async function roblox(base, path, params, valid, extra = {}) {
+/** Fetches allowlisted Roblox JSON. Only responses that pass `valid` are cached; `fetchOnly` skips the cache both ways. */
+async function roblox(base, path, params, valid, extra = {}, { fetchOnly = false } = {}) {
   if (!HOSTS.has(base)) throw new ApiError(500, 'blocked_host', 'Upstream host is not allowed.');
   const url = new URL(path, base);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const key = new Request(url.toString()); // excludes per-request `extra` values
-  const hit = await caches.default.match(key);
+  const hit = fetchOnly ? null : await caches.default.match(key);
   if (hit) return hit.json();
   for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
 
   let response, raw;
   try {
-    response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    response = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS), ...(fetchOnly && { cache: 'no-store' }) });
     if (response.ok) raw = await response.text();
   } catch (error) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new ApiError(504, 'upstream_timeout', 'Roblox did not respond in time.');
@@ -40,11 +42,12 @@ async function roblox(base, path, params, valid, extra = {}) {
     const wait = response.headers.get('retry-after');
     throw new ApiError(429, 'rate_limited', 'Roblox rate limit reached. Try again shortly.', { 'retry-after': /^\d{1,4}$/.test(wait) ? wait : '60' });
   }
-  if (!response.ok) throw new ApiError(502, 'upstream_status', `Roblox returned status ${response.status}.`);
+  if (!response.ok) throw Object.assign(new ApiError(502, 'upstream_status', `Roblox returned status ${response.status}.`), { upstream: response.status });
   if (raw.length > MAX_BYTES) throw new ApiError(502, 'upstream_too_large', 'Roblox response was too large.');
   let body;
   try { body = JSON.parse(raw); } catch { throw new ApiError(502, 'upstream_invalid_json', 'Roblox returned invalid JSON.'); }
   if (!valid(body)) throw new ApiError(502, 'upstream_unexpected', 'Roblox returned an unexpected response.');
+  if (fetchOnly) return body;
   try { await caches.default.put(key, new Response(raw, { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${TTL}` } })); }
   catch { /* caching is best effort */ }
   return body;
@@ -121,6 +124,7 @@ function universeIds(query) {
 }
 
 const ROUTES = {
+  ...createLookupRoutes({ roblox, ApiError, API, GAMES, THUMBNAILS }),
   '/api/health': () => ({ ok: true, service: 'RoPulse', version: '1.0.0', database: false }),
   '/api/charts': query => {
     const value = query.get('region') || 'all';
