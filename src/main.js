@@ -1,11 +1,14 @@
 import { prefs } from './core/prefs.js';
 import { ready as assetCacheReady } from './core/assetCache.js';
+import { lookupSession } from './core/lookupSession.js';
 
 const PANELS = {
   charts: { title: 'Live Top Charts', subtitle: 'Explore the experiences drawing the most players right now.', load: () => import('./panels/charts.js') },
   trends: { title: 'Smart Trends', subtitle: 'Find breakout experiences through live momentum signals.', load: () => import('./panels/trends.js') },
   telemetry: { title: 'Server Telemetry', subtitle: 'See how players are spread across public servers.', load: () => import('./panels/telemetry.js') },
-  pulse: { title: 'Community Pulse', subtitle: 'Track approval, favorite conversion, and recent updates.', load: () => import('./panels/pulse.js') }
+  pulse: { title: 'Community Pulse', subtitle: 'Track approval, favorite conversion, and recent updates.', load: () => import('./panels/pulse.js') },
+  // standalone: owns its own data, so the region, sync and cache controls do not apply.
+  lookup: { title: 'Experience Search', subtitle: 'Look up one experience and watch it for a while. Nothing is saved.', load: () => import('./panels/lookup.js'), standalone: true }
 };
 const $ = selector => document.querySelector(selector);
 const root = $('#panel-root'), bootGate = $('#boot-gate'), transition = $('#transition-overlay');
@@ -45,6 +48,8 @@ async function navigate(key, { initial = false } = {}) {
     $('#panel-heading').textContent = PANELS[key].title;
     $('#panel-subtitle').textContent = PANELS[key].subtitle;
     transitionStep(2, 'done');
+    const standalone = !!PANELS[key].standalone;
+    for (const id of ['#region-select', '#force-sync', '#live-badge', '#last-updated']) $(id).hidden = standalone;
     $('#last-updated').textContent = activePanel.failed ? 'Sync issue' : `Synced ${new Date().toLocaleTimeString()}`;
   } catch (error) {
     root.innerHTML = `<div class="panel-card p-6"><h2 class="font-semibold text-rp-rose">Panel unavailable</h2><p class="mt-2 text-sm text-slate-400">${String(error.message || error).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</p><button id="retry-panel" class="control mt-4 text-sm">Retry</button></div>`;
@@ -58,6 +63,7 @@ async function navigate(key, { initial = false } = {}) {
 }
 
 async function boot() {
+  lookupSession.start(); // restores or purges this tab's temporary data before any panel opens
   const firstVisit = !prefs.hasBooted();
   if (!firstVisit) bootGate.classList.add('hidden');
   try {
@@ -69,7 +75,9 @@ async function boot() {
     // Importing the math module validates it without retaining historical snapshots.
     await import('./core/trendEngine.js');
     setBootStatus('Loading supported regions and workspace…', 90);
-    const requested = prefs.get().panel;
+    // The lookup view is remembered only in the temporary session, never in saved preferences.
+    const temp = lookupSession.get();
+    const requested = temp.shown ? 'lookup' : prefs.get().panel;
     await navigate(requested, { initial: true });
     prefs.markBooted();
     setBootStatus('Workspace ready.', 100);
@@ -103,6 +111,7 @@ function startPolling() {
 $('#main-nav').addEventListener('click', event => {
   const button = event.target.closest('[data-panel]'); if (button) navigate(button.dataset.panel);
 });
+$('#open-lookup').addEventListener('click', () => navigate('lookup'));
 $('a[href="#charts"]').addEventListener('click', event => { event.preventDefault(); navigate('charts'); });
 $('#region-select').value = prefs.get().region;
 $('#region-select').addEventListener('change', event => { prefs.setRegion(event.target.value); sync(); });
