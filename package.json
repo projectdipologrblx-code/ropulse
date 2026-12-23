@@ -11,7 +11,7 @@
     "build": "npm run css:build && npm run assets:copy",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "node --check src/main.js && node --check worker/index.js && node --check src/core/prefs.js && node --check src/core/assetCache.js && node --check src/core/trendEngine.js && node --check src/core/api.js && node --check src/core/view.js && node --check src/core/serverStats.js && node --check src/panels/shared.js && node --check src/panels/charts.js && node --check src/panels/trends.js && node --check src/panels/telemetry.js && node --check src/panels/pulse.js && node --check scripts/copy-src.mjs && node --check tailwind.config.js",
+    "check": "node --check src/main.js && node --check worker/index.js && node --check src/core/prefs.js && node --check src/core/assetCache.js && node --check src/core/trendEngine.js && node --check src/core/api.js && node --check src/core/view.js && node --check src/core/serverStats.js && node --check src/panels/shared.js && node --check src/panels/charts.js && node --check src/panels/trends.js && node --check src/panels/telemetry.js && node --check src/panels/pulse.js && node --check worker/lookup.js && node --check src/core/lookupInput.js && node --check src/core/lookupSession.js && node --check src/panels/lookup.js && node --check scripts/copy-src.mjs && node --check tailwind.config.js",
     "setup": "npm ci",
     "test": "node --test tests/analytics.test.mjs tests/panels.test.mjs tests/telemetry.test.mjs tests/mock.test.mjs"
   },
