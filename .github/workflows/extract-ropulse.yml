@@ -1,0 +1,99 @@
+name: Extract RoPulse ZIP
+
+on:
+  push:
+    paths:
+      - "*.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ropulse-zip-extraction
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Extract project archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          import zipfile
+          from pathlib import PurePosixPath
+
+          archives = [
+              f for f in os.listdir(".")
+              if f.lower().endswith(".zip") and os.path.isfile(f)
+          ]
+
+          if len(archives) != 1:
+              raise SystemExit(
+                  f"Expected exactly one ZIP file, found {len(archives)}"
+              )
+
+          archive = archives[0]
+
+          with zipfile.ZipFile(archive) as z:
+              entries = []
+              for info in z.infolist():
+                  path = PurePosixPath(info.filename)
+
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"Unsafe path: {info.filename}")
+
+                  if path.parts and path.parts[0] in (".git", ".github"):
+                      raise SystemExit(f"Protected path: {info.filename}")
+
+                  entries.append((info, path))
+
+              roots = {
+                  path.parts[0]
+                  for info, path in entries
+                  if path.parts
+              }
+
+              if len(roots) != 1:
+                  raise SystemExit("Expected one wrapper folder.")
+
+              wrapper = next(iter(roots))
+
+              for info, path in entries:
+                  if info.is_dir():
+                      continue
+
+                  relative = path.parts[1:]
+
+                  if not relative:
+                      continue
+
+                  destination = os.path.join(".", *relative)
+                  os.makedirs(os.path.dirname(destination), exist_ok=True)
+
+                  with z.open(info) as src, open(destination, "wb") as dst:
+                      shutil.copyfileobj(src, dst)
+
+          os.remove(archive)
+          print("RoPulse extraction completed.")
+          PY
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes detected."
+            exit 0
+          fi
+          git commit -m "Import RoPulse project"
+          git push origin HEAD:main
